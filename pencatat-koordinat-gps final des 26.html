@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0e141a">
+<title>Pencatat Koordinat GPS</title>
+<style>
+:root{--bg:#0e141a;--panel:#16202a;--line:#263341;--text:#e9eff4;--mute:#93a4b3;--coord:#7fd6e3;--alt:#f0c36a;--ok:#6fd08c;--warn:#f0c36a;--bad:#ff8a7a;color-scheme:dark}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:560px;margin:0 auto;padding:16px 14px 48px;display:grid;gap:12px}
+h1{font-size:1.15rem;margin:4px 0 0;font-weight:650}
+.status{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:.92rem}
+.status i{width:10px;height:10px;border-radius:50%;background:var(--warn);flex:none}
+.status.ok i{background:var(--ok)}.status.warn i{background:var(--warn)}.status.bad i{background:var(--bad)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.lbl{color:var(--mute);font-size:.85rem}
+.num{font-variant-numeric:tabular-nums;font-weight:650;user-select:all;-webkit-user-select:all}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:4px 0}
+.coord .num{font-size:clamp(1.6rem,8.4vw,2.3rem);color:var(--coord);letter-spacing:.01em}
+.alt-line{display:flex;align-items:baseline;gap:8px;margin-top:2px}
+.alt-line .num{font-size:clamp(2rem,10vw,2.8rem);color:var(--alt)}
+.alt-line span{color:var(--mute)}
+.hint{margin:8px 0 0;color:var(--mute);font-size:.85rem}
+button,input{font:inherit;color:inherit}
+button{min-height:48px;border-radius:12px;border:1px solid var(--line);background:transparent;padding:0 16px;cursor:pointer;touch-action:manipulation}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{width:100%;margin-top:12px;background:var(--coord);border-color:var(--coord);color:#06222a;font-weight:650}
+button.sm{min-height:40px;padding:0 12px;font-size:.9rem}
+button.danger{color:var(--bad)}
+input{width:100%;min-height:48px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+input:focus-visible,button:focus-visible{outline:2px solid var(--coord);outline-offset:2px}
+.off{display:flex;align-items:center;gap:10px;margin-top:12px}
+.off label{flex:1;color:var(--mute);font-size:.85rem}
+.off input{width:110px;text-align:right}
+.dms{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.dms .num{font-size:.95rem;word-break:break-word}
+.save{display:grid;gap:10px}
+.save button{background:var(--alt);border-color:var(--alt);color:#2b2100;font-weight:650}
+.head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:6px}
+.head h2{font-size:1rem;margin:0;font-weight:650}
+.tools{display:flex;gap:6px;flex-wrap:wrap}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+li.rec{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+li.rec b{font-weight:650}
+.rc{color:var(--coord);font-variant-numeric:tabular-nums;font-weight:600;margin:4px 0;user-select:all;-webkit-user-select:all}
+.meta{color:var(--mute);font-size:.82rem}
+.acts{display:flex;gap:8px;margin-top:10px}
+.empty{color:var(--mute);font-size:.92rem;padding:6px 2px}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#e9eff4;color:#0e141a;padding:10px 16px;border-radius:12px;font-size:.9rem;max-width:90vw;word-break:break-word;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.on{opacity:1}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Pencatat koordinat GPS</h1>
+    <div class="status" id="status"><i></i><span id="stat">Mencari sinyal GPS…</span></div>
+  </header>
+
+  <section class="card coord" aria-label="Koordinat">
+    <div class="row"><span class="lbl">Lintang</span><b class="num" id="lat">—</b></div>
+    <div class="row"><span class="lbl">Bujur</span><b class="num" id="lon">—</b></div>
+    <button class="primary" id="copyCoord" disabled>Salin koordinat</button>
+    <p class="hint">Hasil salinan bisa langsung ditempel ke kolom pencarian Google Maps.</p>
+  </section>
+
+  <section class="card" aria-label="Ketinggian">
+    <div class="lbl">Ketinggian</div>
+    <div class="alt-line"><b class="num" id="alt">—</b><span>mdpl</span></div>
+    <div class="meta" id="altAcc"></div>
+    <div class="off">
+      <label for="off">Koreksi mdpl (meter), isi jika selisih dengan ketinggian asli</label>
+      <input id="off" type="number" step="0.1" inputmode="decimal" value="0">
+    </div>
+  </section>
+
+  <section class="card dms" aria-label="Format derajat">
+    <div>
+      <div class="lbl">Format derajat, menit, detik</div>
+      <div class="num" id="dms">—</div>
+    </div>
+    <button class="sm" id="copyDms" disabled>Salin</button>
+  </section>
+
+  <section class="card save" aria-label="Catat lokasi">
+    <input id="note" type="text" maxlength="80" placeholder="Nama atau catatan lokasi (boleh kosong)" autocomplete="off">
+    <button id="catat" disabled>Catat lokasi ini</button>
+  </section>
+
+  <div class="head">
+    <h2>Lokasi tercatat (<span id="count">0</span>)</h2>
+    <div class="tools">
+      <button class="sm" id="copyAll">Salin semua</button>
+      <button class="sm" id="csv">Unduh CSV</button>
+      <button class="sm danger" id="clear">Hapus semua</button>
+    </div>
+  </div>
+  <ul id="list"></ul>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let fix=null,errMsg='',denied=false;
+let records=LS.get('gps.records',[]);
+let offset=Number(LS.get('gps.offset',0))||0;
+$('off').value=offset;
+
+const f6=n=>n.toFixed(6);
+const coordText=(la,lo)=>f6(la)+', '+f6(lo);
+function dms(v,neg,pos){
+  const hem=v<0?neg:pos,t=Math.round(Math.abs(v)*36000);
+  const d=Math.floor(t/36000),m=Math.floor((t%36000)/600),s=(t%600)/10;
+  return d+'°'+m+"'"+s.toFixed(1)+'"'+hem;
+}
+const dmsText=(la,lo)=>dms(la,'S','N')+' '+dms(lo,'W','E');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const when=t=>new Date(t).toLocaleString('id-ID',{dateStyle:'short',timeStyle:'medium'});
+const altText=a=>a==null?'tanpa data mdpl':a.toFixed(1)+' mdpl';
+
+let tt;
+function toast(m){const e=$('toast');e.textContent=m;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),2000)}
+async function copy(text){
+  let ok=false;
+  try{await navigator.clipboard.writeText(text);ok=true}
+  catch(e){
+    const ta=document.createElement('textarea');ta.value=text;ta.style.cssText='position:fixed;opacity:0;top:0';
+    document.body.appendChild(ta);ta.select();
+    try{ok=document.execCommand('copy')}catch(_){}
+    ta.remove();
+  }
+  toast(ok?'Tersalin: '+(text.length>60?text.slice(0,60)+'…':text):'Gagal menyalin. Tekan lama teks koordinat lalu salin manual.');
+}
+
+function setStatus(cls,msg){$('status').className='status '+cls;$('stat').textContent=msg}
+function tick(){
+  if(denied)return;
+  if(!fix){setStatus('warn',errMsg||'Mencari sinyal GPS…');return}
+  const age=Math.round((Date.now()-fix.ts)/1000),acc=Math.round(fix.acc);
+  if(age>10)setStatus('bad','Sinyal terputus, koordinat terakhir '+age+' detik lalu');
+  else if(acc>50)setStatus('warn','Sinyal lemah, akurasi ±'+acc+' m. Cari tempat terbuka');
+  else if(acc>15)setStatus('warn','GPS aktif, akurasi ±'+acc+' m');
+  else setStatus('ok','GPS aktif, akurasi ±'+acc+' m');
+}
+function renderAlt(){
+  if(!fix)return;
+  if(fix.alt==null||isNaN(fix.alt)){
+    $('alt').textContent='—';
+    $('altAcc').textContent='Perangkat belum memberi data ketinggian. Tunggu beberapa detik di tempat terbuka.';
+  }else{
+    $('alt').textContent=(fix.alt+offset).toFixed(1);
+    $('altAcc').textContent=fix.altAcc!=null?'Akurasi ketinggian ±'+Math.round(fix.altAcc)+' m':'';
+  }
+}
+function paint(){
+  $('lat').textContent=f6(fix.lat);
+  $('lon').textContent=f6(fix.lon);
+  $('dms').textContent=dmsText(fix.lat,fix.lon);
+  ['copyCoord','copyDms','catat'].forEach(i=>$(i).disabled=false);
+  renderAlt();tick();
+}
+function onPos(p){
+  const c=p.coords;
+  fix={lat:c.latitude,lon:c.longitude,alt:c.altitude,acc:c.accuracy,altAcc:c.altitudeAccuracy,ts:Date.now()};
+  errMsg='';paint();
+}
+function onErr(e){
+  if(e.code===1){denied=true;setStatus('bad','Izin lokasi ditolak. Izinkan lokasi untuk halaman ini di pengaturan browser, lalu muat ulang.');return}
+  errMsg=e.code===2?'Posisi belum tersedia. Pindah ke tempat terbuka.':'Pencarian sinyal memakan waktu, terus mencoba…';
+  tick();
+}
+if('geolocation' in navigator){
+  navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+}else{denied=true;setStatus('bad','Browser ini tidak mendukung GPS.')}
+setInterval(tick,1000);
+
+let wl=null;
+async function lock(){try{if('wakeLock' in navigator&&document.visibilityState==='visible'){wl=await navigator.wakeLock.request('screen')}}catch(e){}}
+document.addEventListener('visibilitychange',lock);
+document.addEventListener('click',()=>{if(!wl||wl.released)lock()});
+lock();
+
+$('copyCoord').onclick=()=>fix&&copy(coordText(fix.lat,fix.lon));
+$('copyDms').onclick=()=>fix&&copy(dmsText(fix.lat,fix.lon));
+$('off').oninput=e=>{offset=parseFloat(e.target.value)||0;LS.set('gps.offset',offset);renderAlt()};
+
+function save(){LS.set('gps.records',records)}
+function renderList(){
+  $('count').textContent=records.length;
+  const ul=$('list');
+  if(!records.length){ul.innerHTML='<li class="empty">Belum ada lokasi tercatat. Tekan "Catat lokasi ini" di titik yang ingin disimpan.</li>';return}
+  ul.innerHTML=records.slice().reverse().map((r,i)=>
+    '<li class="rec"><b>'+(records.length-i)+'. '+(r.note?esc(r.note):'Tanpa nama')+'</b>'+
+    '<div class="rc">'+coordText(r.lat,r.lon)+'</div>'+
+    '<div class="meta">'+altText(r.alt)+', akurasi ±'+Math.round(r.acc)+' m, '+when(r.t)+'</div>'+
+    '<div class="acts"><button class="sm" data-a="copy" data-id="'+r.id+'">Salin</button>'+
+    '<button class="sm danger" data-a="del" data-id="'+r.id+'">Hapus</button></div></li>'
+  ).join('');
+}
+$('list').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const r=records.find(x=>String(x.id)===b.dataset.id);if(!r)return;
+  if(b.dataset.a==='copy')copy(coordText(r.lat,r.lon));
+  else if(confirm('Hapus lokasi ini?')){records=records.filter(x=>x!==r);save();renderList()}
+};
+$('catat').onclick=()=>{
+  if(!fix)return;
+  records.push({id:Date.now(),t:fix.ts,lat:fix.lat,lon:fix.lon,alt:fix.alt==null?null:fix.alt+offset,acc:fix.acc,note:$('note').value.trim()});
+  save();$('note').value='';renderList();toast('Lokasi dicatat');
+};
+$('copyAll').onclick=()=>{
+  if(!records.length)return toast('Belum ada lokasi tercatat');
+  copy(records.map((r,i)=>(i+1)+'. '+(r.note||'Tanpa nama')+' | '+coordText(r.lat,r.lon)+' | '+altText(r.alt)+' | '+when(r.t)).join('\n'));
+};
+$('csv').onclick=()=>{
+  if(!records.length)return toast('Belum ada lokasi tercatat');
+  const q=s=>'"'+String(s).replace(/"/g,'""')+'"';
+  const rows=['no,waktu,catatan,lintang,bujur,mdpl,akurasi_m'].concat(records.map((r,i)=>
+    [i+1,q(when(r.t)),q(r.note||''),f6(r.lat),f6(r.lon),r.alt==null?'':r.alt.toFixed(1),Math.round(r.acc)].join(',')));
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.join('\n')],{type:'text/csv;charset=utf-8'}));
+  a.download='lokasi-gps.csv';document.body.appendChild(a);a.click();a.remove();
+};
+$('clear').onclick=()=>{
+  if(records.length&&confirm('Hapus semua lokasi tercatat? Tindakan ini tidak bisa dibatalkan.')){records=[];save();renderList()}
+};
+renderList();tick();
+})();
+</script>
+</body>
+</html>
